@@ -1,0 +1,772 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>포근한 방 정리 - 쌓인 물건 정리 퍼즐</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js for sound effects (No external audio URLs) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Google Fonts: Jua & Noto Sans KR -->
+    <link href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            touch-action: manipulation;
+            user-select: none;
+            -webkit-user-select: none;
+            /* 지브리 감성: 따뜻한 햇살과 수채화 숲/벽지 톤 */
+            background: 
+                radial-gradient(circle at 15% 10%, rgba(255, 248, 214, 0.9) 0%, transparent 45%),
+                radial-gradient(circle at 85% 20%, rgba(212, 232, 200, 0.7) 0%, transparent 40%),
+                linear-gradient(160deg, #f3e8d2 0%, #e4d4b7 48%, #d2c0a3 100%);
+            overflow-x: hidden;
+            overflow-y: auto;
+            position: relative;
+        }
+        /* 은은하게 떠다니는 햇살 먼지(빛가루) 효과 */
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            background-image: 
+                radial-gradient(rgba(255, 250, 220, 0.7) 1.5px, transparent 1.5px),
+                radial-gradient(rgba(255, 244, 200, 0.45) 1px, transparent 1px);
+            background-size: 90px 90px, 55px 55px;
+            background-position: 0 0, 28px 32px;
+            animation: floatDust 18s linear infinite;
+            z-index: 0;
+        }
+        @keyframes floatDust {
+            0% { transform: translateY(0px); opacity: 0.7; }
+            50% { transform: translateY(-14px); opacity: 1; }
+            100% { transform: translateY(0px); opacity: 0.7; }
+        }
+        .font-jua {
+            font-family: 'Jua', sans-serif;
+        }
+
+        /* 방 더미 영역: 햇살이 드는 따뜻한 원목 테이블 + 수채화 리넨 러그 */
+        .pile-area {
+            background: 
+                radial-gradient(circle at 20% 15%, rgba(255, 252, 235, 0.85) 0%, transparent 55%),
+                repeating-linear-gradient(
+                    45deg,
+                    rgba(181, 148, 108, 0.04) 0px,
+                    rgba(181, 148, 108, 0.04) 10px,
+                    transparent 10px,
+                    transparent 20px
+                ),
+                linear-gradient(180deg, #faf3e3 0%, #f1e4cb 100%);
+            box-shadow: 
+                inset 0 6px 20px rgba(120, 86, 48, 0.14),
+                0 12px 28px rgba(92, 66, 38, 0.18);
+            border: 5px solid #c9a982;
+        }
+
+        /* 쌓인 물건: 네모 박스 없이 물건(SVG) 그 자체로 어지럽혀진 형태 */
+        .pile-item {
+            position: absolute;
+            width: 68px;
+            height: 68px;
+            background: transparent;
+            border: none;
+            box-shadow: none;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease;
+            cursor: pointer;
+            transform: translate(-50%, -50%) rotate(var(--rot, 0deg));
+            padding: 0;
+            outline: none;
+        }
+        /* SVG 물건 자체의 자연스러운 바닥 그림자 */
+        .pile-item .item-svg {
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            filter: drop-shadow(0 5px 4px rgba(68, 45, 22, 0.32));
+        }
+
+        /* 맨 위에 올라와 클릭 가능한 물건 */
+        .pile-item.accessible:hover {
+            transform: translate(-50%, -58%) rotate(var(--rot, 0deg)) scale(1.14);
+            filter: drop-shadow(0 10px 8px rgba(78, 52, 24, 0.38)) brightness(1.06);
+        }
+        .pile-item.accessible:active {
+            transform: translate(-50%, -48%) rotate(var(--rot, 0deg)) scale(0.92);
+            filter: drop-shadow(0 2px 2px rgba(78, 52, 24, 0.35));
+        }
+
+        /* 아래에 깔려 있어 아직 클릭할 수 없는 물건 */
+        .pile-item.blocked {
+            filter: brightness(0.62) sepia(0.25) saturate(0.75);
+            cursor: not-allowed;
+        }
+        .pile-item.blocked .item-svg {
+            filter: drop-shadow(0 2px 2px rgba(48, 32, 16, 0.28));
+        }
+
+        /* 상단 카테고리 상자 */
+        .category-box {
+            transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        .category-box.pop {
+            animation: boxPop 0.3s ease;
+        }
+        @keyframes boxPop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+
+        /* 임시 보관대 슬롯 */
+        .tray-slot {
+            transition: all 0.2s ease;
+        }
+        .tray-slot.filled {
+            background: linear-gradient(180deg, #ffffff 0%, #fff8eb 100%);
+            border-color: #d4b88c;
+            box-shadow: 0 3px 0 #c9ac7f;
+            cursor: pointer;
+        }
+        .tray-slot.filled:hover {
+            transform: translateY(-3px);
+            border-color: #f59e0b;
+        }
+
+        /* 흔들림 (실수/가득 참) */
+        @keyframes shake {
+            0%, 100% { transform: translate(-50%, -50%) translateX(0); }
+            25% { transform: translate(-50%, -50%) translateX(-5px); }
+            75% { transform: translate(-50%, -50%) translateX(5px); }
+        }
+        .shake {
+            animation: shake 0.25s ease;
+        }
+
+        /* 버튼 버블 효과 */
+        .btn-game {
+            box-shadow: 0 4px 0 rgba(120, 80, 40, 0.22);
+            transition: all 0.1s ease;
+        }
+        .btn-game:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 rgba(120, 80, 40, 0.22);
+        }
+    </style>
+</head>
+<body class="h-[100dvh] min-h-[100dvh] w-screen flex flex-col items-center justify-between px-2 pt-2 pb-6 sm:p-4 text-amber-950">
+
+    <!-- 상단 헤더 -->
+    <header class="w-full max-w-xl flex items-center justify-between bg-white/85 backdrop-blur-md px-3.5 py-2 rounded-2xl shadow-sm border border-amber-200/80 z-30">
+        <div class="flex items-center gap-2">
+            <div class="w-9 h-9 bg-amber-100 rounded-xl flex items-center justify-center text-xl shadow-inner">
+                📦
+            </div>
+            <div>
+                <h1 class="font-jua text-lg leading-none text-amber-900">포근한 방 정리</h1>
+                <p id="level-info" class="text-[11px] text-amber-700 font-medium mt-0.5">스테이지 1 · 남은 물건 0개</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+            <button id="sound-btn" title="효과음 켜기/끄기" class="btn-game p-2 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded-xl text-sm">
+                🔊
+            </button>
+            <button id="reset-btn" title="다시 시작" class="btn-game p-2 bg-orange-100 hover:bg-orange-200 text-orange-900 rounded-xl text-sm">
+                🔄
+            </button>
+        </div>
+    </header>
+
+    <!-- 카테고리 정리 상자 구역 (미션) -->
+    <section class="w-full max-w-xl mt-2 z-20">
+        <div id="boxes-container" class="grid grid-cols-3 gap-2 sm:gap-3">
+            <!-- JS에서 현재 정리할 카테고리 상자 3개 생성 -->
+        </div>
+    </section>
+
+    <!-- 중앙: 물건이 겹겹이 쌓인 더미 영역 -->
+    <main class="relative w-full max-w-xl flex-1 my-1.5 sm:my-2 flex items-center justify-center min-h-[210px]">
+        <div id="pile-area" class="pile-area relative w-full h-full rounded-3xl overflow-hidden">
+            <!-- 지브리풍 SVG 방 배경 일러스트 (창문, 언덕, 커튼, 햇살, 원목 바닥) -->
+            <svg class="absolute inset-0 w-full h-full pointer-events-none select-none opacity-90" viewBox="0 0 600 420" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                    <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#cfe6f0"/>
+                        <stop offset="100%" stop-color="#f2f6e6"/>
+                    </linearGradient>
+                    <linearGradient id="sunBeam" x1="0" y1="0" x2="1" y2="1">
+                        <stop offset="0%" stop-color="#fff8d6" stop-opacity="0.55"/>
+                        <stop offset="100%" stop-color="#fff8d6" stop-opacity="0"/>
+                    </linearGradient>
+                    <linearGradient id="woodFloor" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#e9d5b7"/>
+                        <stop offset="100%" stop-color="#d7bc96"/>
+                    </linearGradient>
+                </defs>
+                <!-- 벽지 배경 -->
+                <rect width="600" height="420" fill="#f7eedb"/>
+                <!-- 은은한 나무 바닥 -->
+                <rect x="0" y="250" width="600" height="170" fill="url(#woodFloor)"/>
+                <g stroke="#c4a67d" stroke-width="1.5" opacity="0.5">
+                    <line x1="0" y1="290" x2="600" y2="290"/>
+                    <line x1="0" y1="335" x2="600" y2="335"/>
+                    <line x1="0" y1="382" x2="600" y2="382"/>
+                    <line x1="120" y1="250" x2="90" y2="420"/>
+                    <line x1="300" y1="250" x2="300" y2="420"/>
+                    <line x1="480" y1="250" x2="510" y2="420"/>
+                </g>
+                <!-- 걸레받이 -->
+                <rect x="0" y="242" width="600" height="10" fill="#b8966e"/>
+
+                <!-- 아치형 창문 -->
+                <g transform="translate(210, 22)">
+                    <path d="M0,90 A90,90 0 0,1 180,90 L180,210 L0,210 Z" fill="url(#skyGrad)" stroke="#9e7b56" stroke-width="8"/>
+                    <!-- 창밖 구름과 언덕 -->
+                    <circle cx="52" cy="64" r="16" fill="#ffffff" opacity="0.85"/>
+                    <circle cx="72" cy="60" r="20" fill="#ffffff" opacity="0.85"/>
+                    <circle cx="94" cy="67" r="14" fill="#ffffff" opacity="0.85"/>
+                    <path d="M4,155 Q50,120 105,150 T176,142 L176,206 L4,206 Z" fill="#a8c996"/>
+                    <path d="M4,175 Q70,145 140,178 T176,168 L176,206 L4,206 Z" fill="#8ab37a"/>
+                    <!-- 창살 -->
+                    <line x1="90" y1="2" x2="90" y2="208" stroke="#9e7b56" stroke-width="6"/>
+                    <line x1="4" y1="110" x2="176" y2="110" stroke="#9e7b56" stroke-width="6"/>
+                    <!-- 창틀 선반 -->
+                    <rect x="-12" y="206" width="204" height="14" rx="5" fill="#b38d64" stroke="#85633f" stroke-width="2"/>
+                    <!-- 창틀 작은 화분 -->
+                    <g transform="translate(20, 174)">
+                        <path d="M6,16 L24,16 L21,32 L9,32 Z" fill="#cf8a68" stroke="#784933" stroke-width="1.5"/>
+                        <path d="M15,16 Q6,4 4,8 Q10,16 15,16 Z" fill="#7aa66c" stroke="#4a6b40" stroke-width="1.2"/>
+                        <path d="M15,16 Q24,2 27,8 Q20,16 15,16 Z" fill="#8cb87d" stroke="#4a6b40" stroke-width="1.2"/>
+                        <path d="M15,16 Q15,0 18,3 Q17,12 15,16 Z" fill="#6d995e" stroke="#4a6b40" stroke-width="1.2"/>
+                    </g>
+                    <!-- 커튼 -->
+                    <path d="M-10,20 Q32,40 16,130 Q8,175 -14,220 L-18,20 Z" fill="#fffaf0" opacity="0.72" stroke="#d8cbb5" stroke-width="2"/>
+                    <path d="M190,20 Q148,40 164,130 Q172,175 194,220 L198,20 Z" fill="#fffaf0" opacity="0.72" stroke="#d8cbb5" stroke-width="2"/>
+                </g>
+
+                <!-- 창문에서 쏟아지는 햇살 -->
+                <polygon points="215,110 385,110 520,420 110,420" fill="url(#sunBeam)"/>
+
+                <!-- 바닥의 둥근 리넨 러그 -->
+                <ellipse cx="300" cy="340" rx="220" ry="62" fill="#f2e6cf" stroke="#d1bea0" stroke-width="4" stroke-dasharray="10 6" opacity="0.85"/>
+                <ellipse cx="300" cy="340" rx="195" ry="48" fill="none" stroke="#c8b08a" stroke-width="2" opacity="0.6"/>
+
+                <!-- 배경 함정 소품 (물건 같지만 사실 배경인 장식들 - 클릭 불가) -->
+                <!-- 왼쪽 아래 방석 & 찻잔 -->
+                <g transform="translate(38, 285) rotate(-12)" opacity="0.92">
+                    <rect x="0" y="0" width="62" height="44" rx="16" fill="#d9b4a0" stroke="#785644" stroke-width="2.5"/>
+                    <path d="M12,12 Q31,20 50,12 M12,32 Q31,24 50,32" fill="none" stroke="#f5e3d8" stroke-width="2" stroke-linecap="round"/>
+                </g>
+                <g transform="translate(88, 355) rotate(8)" opacity="0.9">
+                    <ellipse cx="18" cy="24" rx="16" ry="7" fill="#e8e0d0" stroke="#6b5e4d" stroke-width="2"/>
+                    <path d="M8,10 L28,10 L25,24 L11,24 Z" fill="#f7f2e8" stroke="#6b5e4d" stroke-width="2"/>
+                    <path d="M27,13 C33,13 33,21 26,21" fill="none" stroke="#6b5e4d" stroke-width="2"/>
+                </g>
+                <!-- 오른쪽 아래 털실 뭉치 & 슬리퍼 -->
+                <g transform="translate(495, 295) rotate(14)" opacity="0.92">
+                    <circle cx="24" cy="24" r="20" fill="#c9a8b8" stroke="#664b58" stroke-width="2.5"/>
+                    <path d="M10,16 Q24,26 38,14 M8,26 Q24,36 40,26 M16,6 Q22,26 32,42" fill="none" stroke="#8f6c7d" stroke-width="2"/>
+                    <path d="M40,34 Q54,40 48,50" fill="none" stroke="#c9a8b8" stroke-width="3" stroke-linecap="round"/>
+                </g>
+                <g transform="translate(440, 362) rotate(-18)" opacity="0.9">
+                    <ellipse cx="22" cy="14" rx="22" ry="11" fill="#b3c4b0" stroke="#4f5e4c" stroke-width="2"/>
+                    <path d="M18,3 C34,3 44,9 44,14 C44,19 34,25 18,25 Q24,14 18,3 Z" fill="#9ab096" stroke="#4f5e4c" stroke-width="2"/>
+                </g>
+                <!-- 바닥 곳곳에 흩어진 작은 낙엽과 양초 -->
+                <g transform="translate(145, 268) rotate(32)" opacity="0.88">
+                    <path d="M0,16 C2,2 22,0 26,12 C20,24 6,24 0,16 Z" fill="#d99f66" stroke="#6e4b28" stroke-width="2"/>
+                    <line x1="0" y1="16" x2="20" y2="10" stroke="#6e4b28" stroke-width="1.5"/>
+                </g>
+                <g transform="translate(415, 258) rotate(-22)" opacity="0.88">
+                    <path d="M0,14 C2,2 18,0 22,10 C16,20 4,20 0,14 Z" fill="#8fb376" stroke="#455e34" stroke-width="2"/>
+                    <line x1="0" y1="14" x2="17" y2="9" stroke="#455e34" stroke-width="1.5"/>
+                </g>
+                <g transform="translate(278, 382)" opacity="0.9">
+                    <rect x="0" y="10" width="22" height="16" rx="4" fill="#f7eed6" stroke="#756649" stroke-width="2"/>
+                    <line x1="11" y1="10" x2="11" y2="4" stroke="#5a422e" stroke-width="2"/>
+                    <path d="M11,0 Q15,4 11,6 Q7,4 11,0 Z" fill="#f2b84b"/>
+                </g>
+                <!-- 왼쪽 위 벽선반 위 작은 소품 (배경) -->
+                <g transform="translate(36, 118)" opacity="0.92">
+                    <rect x="0" y="28" width="96" height="8" rx="3" fill="#b38d64" stroke="#755535" stroke-width="2"/>
+                    <rect x="10" y="4" width="12" height="24" rx="2" fill="#c98e7b" stroke="#633e32" stroke-width="1.8"/>
+                    <rect x="24" y="8" width="10" height="20" rx="2" fill="#8fa88b" stroke="#3f523c" stroke-width="1.8"/>
+                    <circle cx="68" cy="18" r="10" fill="#e6cfa3" stroke="#6e562e" stroke-width="2"/>
+                </g>
+            </svg>
+
+            <!-- 겹쳐 쌓인 물건들이 여기에 렌더링됨 -->
+            <div id="toast" class="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 bg-amber-900/90 text-amber-50 px-3.5 py-1 rounded-full text-xs font-medium shadow-lg opacity-0 transition-opacity duration-200 z-[999] whitespace-nowrap">
+                안내 메시지
+            </div>
+        </div>
+    </main>
+
+    <!-- 하단: 임시 보관대 (슬롯 5칸) -->
+    <footer class="w-full max-w-xl bg-amber-100/90 backdrop-blur-md p-2 sm:p-2.5 rounded-2xl shadow-sm border-2 border-amber-300/70 z-30 shrink-0 mb-1">
+        <div class="flex items-center justify-between mb-1 px-1">
+            <span class="text-[11px] font-bold text-amber-900">임시 보관대 <span class="font-normal text-amber-700">(필요 없는 물건을 잠시 치워두세요)</span></span>
+            <span id="tray-count" class="text-[11px] font-bold text-amber-800">0 / 5</span>
+        </div>
+        <div id="tray-container" class="grid grid-cols-5 gap-1.5 sm:gap-2">
+            <!-- 5개의 슬롯 -->
+        </div>
+    </footer>
+
+    <!-- 스테이지 클리어 / 게임 오버 모달 -->
+    <div id="result-modal" class="fixed inset-0 bg-amber-950/45 backdrop-blur-sm hidden items-center justify-center z-[1000] p-4">
+        <div class="bg-[#fffaf0] border-4 border-amber-200 rounded-3xl p-6 max-w-xs w-full text-center shadow-2xl">
+            <div id="modal-emoji" class="text-5xl mb-2">✨🎉✨</div>
+            <h2 id="modal-title" class="font-jua text-2xl text-amber-900 mb-1.5">정리 완료!</h2>
+            <p id="modal-desc" class="text-sm text-amber-700 mb-5 leading-relaxed">
+                방이 아주 깔끔해졌어요!
+            </p>
+            <div class="flex gap-2">
+                <button id="modal-btn-retry" class="btn-game flex-1 py-2.5 bg-amber-100 hover:bg-amber-200 text-amber-900 rounded-2xl font-jua text-lg">
+                    다시 하기
+                </button>
+                <button id="modal-btn-next" class="btn-game flex-1 py-2.5 bg-gradient-to-b from-lime-400 to-emerald-500 text-white rounded-2xl font-jua text-lg">
+                    다음 방 →
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 1. 사운드 (Tone.js) ---
+        let soundEnabled = true;
+        let synth = null;
+
+        function ensureSynth() {
+            if (!synth && typeof Tone !== 'undefined') {
+                synth = new Tone.PolySynth(Tone.Synth, {
+                    oscillator: { type: 'triangle' },
+                    envelope: { attack: 0.01, decay: 0.12, sustain: 0.05, release: 0.25 }
+                }).toDestination();
+                synth.volume.value = -10;
+            }
+        }
+
+        function playSound(type) {
+            if (!soundEnabled || typeof Tone === 'undefined') return;
+            try {
+                if (Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                ensureSynth();
+                if (!synth) return;
+                const now = Tone.now();
+                if (type === 'match') {
+                    synth.triggerAttackRelease('C5', '16n', now);
+                    synth.triggerAttackRelease('E5', '16n', now + 0.06);
+                } else if (type === 'boxComplete') {
+                    synth.triggerAttackRelease('G5', '16n', now);
+                    synth.triggerAttackRelease('C6', '8n', now + 0.08);
+                } else if (type === 'tray') {
+                    synth.triggerAttackRelease('A4', '16n', now);
+                } else if (type === 'blocked') {
+                    synth.triggerAttackRelease('F3', '16n', now);
+                } else if (type === 'fail') {
+                    synth.triggerAttackRelease('E3', '8n', now);
+                    synth.triggerAttackRelease('C3', '4n', now + 0.15);
+                } else if (type === 'clear') {
+                    ['C5', 'E5', 'G5', 'C6'].forEach((n, i) => {
+                        synth.triggerAttackRelease(n, '8n', now + i * 0.09);
+                    });
+                }
+            } catch (err) {
+                // 오디오 재생 오류는 게임 진행에 영향을 주지 않도록 무시
+            }
+        }
+
+        // --- 2. 카테고리 및 지브리풍 인라인 SVG 벡터 아이템 정의 ---
+        const SVG_ICONS = {
+            // 음식
+            bread: `<svg class="item-svg" viewBox="0 0 64 64"><path d="M12,34 C12,18 52,18 52,34 L50,48 C50,52 14,52 14,48 Z" fill="#e6b67c" stroke="#6b4628" stroke-width="3.2" stroke-linejoin="round"/><path d="M22,26 L26,34 M32,24 L36,33 M42,26 L44,34" stroke="#fff3d6" stroke-width="2.5" stroke-linecap="round"/></svg>`,
+            apple: `<svg class="item-svg" viewBox="0 0 64 64"><path d="M32,18 C32,12 38,8 42,10 C38,14 34,16 32,18 Z" fill="#7fa865" stroke="#486338" stroke-width="2.5"/><path d="M32,18 L32,12" stroke="#6b4628" stroke-width="3.2" stroke-linecap="round"/><path d="M32,20 C22,14 12,24 14,38 C16,52 26,56 32,52 C38,56 48,52 50,38 C52,24 42,14 32,20 Z" fill="#d97264" stroke="#6b3028" stroke-width="3.2"/><path d="M22,27 C20,31 20,36 22,39" fill="none" stroke="#fce6e3" stroke-width="2.5" stroke-linecap="round"/></svg>`,
+            teapot: `<svg class="item-svg" viewBox="0 0 64 64"><path d="M14,28 C6,28 6,42 16,42" fill="none" stroke="#6b4628" stroke-width="3.5" stroke-linecap="round"/><path d="M48,30 C56,28 58,22 56,18" fill="none" stroke="#a6c4bd" stroke-width="6" stroke-linecap="round"/><path d="M48,30 C56,28 58,22 56,18" fill="none" stroke="#415c56" stroke-width="3" stroke-linecap="round"/><ellipse cx="32" cy="37" rx="18" ry="15" fill="#b7d4cc" stroke="#415c56" stroke-width="3"/><path d="M22,23 Q32,15 42,23 Z" fill="#e6b88a" stroke="#6b4628" stroke-width="2.5"/><circle cx="32" cy="14" r="3.5" fill="#e6b88a" stroke="#6b4628" stroke-width="2.5"/></svg>`,
+            cake: `<svg class="item-svg" viewBox="0 0 64 64"><path d="M12,32 L52,32 L50,50 L14,50 Z" fill="#f7e3c1" stroke="#6b4628" stroke-width="3" stroke-linejoin="round"/><path d="M12,32 L52,32 L52,39 Q46,43 40,39 Q32,44 24,39 Q18,43 12,39 Z" fill="#f0b6b6" stroke="#6b4628" stroke-width="2.5"/><circle cx="32" cy="22" r="7" fill="#d96c6c" stroke="#6b3028" stroke-width="2.5"/><path d="M32,15 Q36,9 41,11" fill="none" stroke="#6b8f55" stroke-width="2.5" stroke-linecap="round"/></svg>`,
+            // 학용품
+            pencil: `<svg class="item-svg" viewBox="0 0 64 64"><g transform="rotate(-40 32 32)"><rect x="26" y="10" width="12" height="34" fill="#edd079" stroke="#6b4628" stroke-width="3"/><rect x="26" y="8" width="12" height="7" rx="2" fill="#e09a9a" stroke="#6b4628" stroke-width="2.5"/><polygon points="26,44 38,44 32,56" fill="#f5e1c0" stroke="#6b4628" stroke-width="3" stroke-linejoin="round"/><polygon points="30,52 34,52 32,56" fill="#4f4338"/></g></svg>`,
+            book: `<svg class="item-svg" viewBox="0 0 64 64"><rect x="14" y="10" width="36" height="44" rx="4" fill="#8fa88b" stroke="#3f523c" stroke-width="3"/><rect x="14" y="10" width="10" height="44" rx="2" fill="#708a6c" stroke="#3f523c" stroke-width="3"/><rect x="29" y="19" width="15" height="9" rx="2" fill="#f7eedb" stroke="#3f523c" stroke-width="2"/></svg>`,
+            scissors: `<svg class="item-svg" viewBox="0 0 64 64"><line x1="22" y1="42" x2="48" y2="14" stroke="#9e9b95" stroke-width="5" stroke-linecap="round"/><line x1="42" y1="42" x2="16" y2="14" stroke="#b5b1a8" stroke-width="5" stroke-linecap="round"/><circle cx="20" cy="46" r="8" fill="none" stroke="#c97b63" stroke-width="4"/><circle cx="44" cy="46" r="8" fill="none" stroke="#c97b63" stroke-width="4"/><circle cx="32" cy="30" r="3" fill="#5a422e"/></svg>`,
+            // 옷/패션
+            sweater: `<svg class="item-svg" viewBox="0 0 64 64"><path d="M22,14 L10,24 L15,34 L20,30 L20,52 L44,52 L44,30 L49,34 L54,24 L42,14 Q32,20 22,14 Z" fill="#d99f8c" stroke="#633e32" stroke-width="3" stroke-linejoin="round"/><path d="M24,26 L40,26 M24,34 L40,34" stroke="#f7e8e3" stroke-width="2.5" stroke-dasharray="4 3"/></svg>`,
+            scarf: `<svg class="item-svg" viewBox="0 0 64 64"><path d="M12,20 Q32,12 52,20 L52,32 Q32,24 12,32 Z" fill="#b5c9b1" stroke="#485945" stroke-width="3" stroke-linejoin="round"/><path d="M36,26 L46,26 L48,52 L38,52 Z" fill="#9eb59a" stroke="#485945" stroke-width="3" stroke-linejoin="round"/><line x1="40" y1="52" x2="40" y2="56" stroke="#485945" stroke-width="2.5"/><line x1="45" y1="52" x2="45" y2="56" stroke="#485945" stroke-width="2.5"/></svg>`,
+            hat: `<svg class="item-svg" viewBox="0 0 64 64"><ellipse cx="32" cy="40" rx="26" ry="9" fill="#e8cfa0" stroke="#6b4e29" stroke-width="3"/><path d="M18,38 C18,18 46,18 46,38 Z" fill="#f0d9ac" stroke="#6b4e29" stroke-width="3"/><path d="M18,32 Q32,37 46,32" fill="none" stroke="#c77063" stroke-width="5"/></svg>`,
+            // 전자기기
+            camera: `<svg class="item-svg" viewBox="0 0 64 64"><rect x="10" y="20" width="44" height="30" rx="6" fill="#a8b5c2" stroke="#3c4652" stroke-width="3"/><rect x="22" y="13" width="20" height="7" rx="3" fill="#c7d1db" stroke="#3c4652" stroke-width="3"/><circle cx="32" cy="35" r="10" fill="#525d69" stroke="#3c4652" stroke-width="3"/><circle cx="32" cy="35" r="5" fill="#9ec0d4"/><circle cx="46" cy="27" r="2.5" fill="#f7e49c"/></svg>`,
+            headphones: `<svg class="item-svg" viewBox="0 0 64 64"><path d="M14,36 C14,16 50,16 50,36" fill="none" stroke="#5a422e" stroke-width="5" stroke-linecap="round"/><rect x="10" y="32" width="11" height="18" rx="5" fill="#c98d71" stroke="#5a422e" stroke-width="3"/><rect x="43" y="32" width="11" height="18" rx="5" fill="#c98d71" stroke="#5a422e" stroke-width="3"/></svg>`,
+            radio: `<svg class="item-svg" viewBox="0 0 64 64"><line x1="20" y1="22" x2="46" y2="10" stroke="#5a422e" stroke-width="3" stroke-linecap="round"/><rect x="10" y="22" width="44" height="30" rx="5" fill="#cfab84" stroke="#5a422e" stroke-width="3"/><circle cx="24" cy="37" r="8" fill="#5a422e"/><circle cx="24" cy="37" r="4" fill="#8c6d4e"/><rect x="37" y="30" width="12" height="5" rx="1" fill="#f7eedb" stroke="#5a422e" stroke-width="1.5"/><circle cx="43" cy="43" r="4" fill="#8f6e4d" stroke="#5a422e" stroke-width="2"/></svg>`,
+            // 장난감
+            bear: `<svg class="item-svg" viewBox="0 0 64 64"><circle cx="18" cy="18" r="7" fill="#c79b73" stroke="#5c4028" stroke-width="3"/><circle cx="46" cy="18" r="7" fill="#c79b73" stroke="#5c4028" stroke-width="3"/><circle cx="32" cy="34" r="18" fill="#d4aa82" stroke="#5c4028" stroke-width="3"/><ellipse cx="32" cy="39" rx="7" ry="5" fill="#f2dfc9"/><circle cx="24" cy="30" r="2.5" fill="#4a3320"/><circle cx="40" cy="30" r="2.5" fill="#4a3320"/><circle cx="32" cy="37" r="2.5" fill="#4a3320"/></svg>`,
+            dice: `<svg class="item-svg" viewBox="0 0 64 64"><rect x="12" y="12" width="40" height="40" rx="8" fill="#faf0dc" stroke="#6b5035" stroke-width="3"/><circle cx="22" cy="22" r="3.5" fill="#6b5035"/><circle cx="42" cy="22" r="3.5" fill="#6b5035"/><circle cx="32" cy="32" r="3.5" fill="#c96b59"/><circle cx="22" cy="42" r="3.5" fill="#6b5035"/><circle cx="42" cy="42" r="3.5" fill="#6b5035"/></svg>`,
+            kite: `<svg class="item-svg" viewBox="0 0 64 64"><polygon points="32,8 50,28 32,48 14,28" fill="#e8c87d" stroke="#6b5028" stroke-width="3" stroke-linejoin="round"/><line x1="32" y1="8" x2="32" y2="48" stroke="#6b5028" stroke-width="2"/><line x1="14" y1="28" x2="50" y2="28" stroke="#6b5028" stroke-width="2"/><path d="M32,48 Q26,54 34,58" fill="none" stroke="#c97b63" stroke-width="2.5" stroke-linecap="round"/></svg>`,
+            // 욕실용품
+            soap: `<svg class="item-svg" viewBox="0 0 64 64"><rect x="12" y="24" width="40" height="24" rx="10" fill="#b8dbd6" stroke="#42615c" stroke-width="3"/><circle cx="20" cy="18" r="5" fill="#e8f7f5" stroke="#42615c" stroke-width="2"/><circle cx="31" cy="14" r="3.5" fill="#e8f7f5" stroke="#42615c" stroke-width="2"/><circle cx="44" cy="19" r="4" fill="#e8f7f5" stroke="#42615c" stroke-width="2"/></svg>`,
+            towel: `<svg class="item-svg" viewBox="0 0 64 64"><rect x="14" y="14" width="36" height="36" rx="6" fill="#f2e6cf" stroke="#756149" stroke-width="3"/><line x1="14" y1="26" x2="50" y2="26" stroke="#8fb098" stroke-width="4"/><line x1="14" y1="36" x2="50" y2="36" stroke="#8fb098" stroke-width="4"/></svg>`,
+            brush: `<svg class="item-svg" viewBox="0 0 64 64"><g transform="rotate(-35 32 32)"><rect x="28" y="16" width="8" height="38" rx="4" fill="#c9a682" stroke="#5a422e" stroke-width="2.5"/><rect x="22" y="10" width="12" height="10" rx="2" fill="#faf5e8" stroke="#5a422e" stroke-width="2.5"/></g></svg>`,
+            // 화분/자연
+            plant: `<svg class="item-svg" viewBox="0 0 64 64"><path d="M20,34 L44,34 L40,54 L24,54 Z" fill="#cf8a68" stroke="#6b412c" stroke-width="3" stroke-linejoin="round"/><path d="M32,34 Q14,16 12,26 Q24,34 32,34 Z" fill="#7aa66c" stroke="#3f5e36" stroke-width="2.5"/><path d="M32,34 Q50,16 52,26 Q40,34 32,34 Z" fill="#8cb87d" stroke="#3f5e36" stroke-width="2.5"/><path d="M32,34 Q32,8 37,14 Q36,26 32,34 Z" fill="#6b965d" stroke="#3f5e36" stroke-width="2.5"/></svg>`,
+            mushroom: `<svg class="item-svg" viewBox="0 0 64 64"><rect x="24" y="32" width="16" height="20" rx="6" fill="#f5ead4" stroke="#6b5035" stroke-width="3"/><path d="M10,34 C10,12 54,12 54,34 Z" fill="#d97b66" stroke="#6b3428" stroke-width="3" stroke-linejoin="round"/><circle cx="24" cy="24" r="3.5" fill="#faf2e1"/><circle cx="38" cy="22" r="4" fill="#faf2e1"/><circle cx="32" cy="17" r="2.5" fill="#faf2e1"/></svg>`,
+            leaf: `<svg class="item-svg" viewBox="0 0 64 64"><path d="M16,50 C14,22 38,10 50,14 C52,32 36,52 16,50 Z" fill="#8db57b" stroke="#405c34" stroke-width="3" stroke-linejoin="round"/><line x1="16" y1="50" x2="42" y2="22" stroke="#405c34" stroke-width="2.5" stroke-linecap="round"/></svg>`
+        };
+
+        const CATEGORIES = {
+            food:    { name: "음식",      icon: SVG_ICONS.bread,    color: "bg-[#f9ebd2] border-[#b88b5a] text-[#5e3d1e]", items: ["bread", "apple", "teapot", "cake"] },
+            station: { name: "학용품",    icon: SVG_ICONS.pencil,   color: "bg-[#e2ece4] border-[#789981] text-[#2f4a39]", items: ["pencil", "book", "scissors"] },
+            clothes: { name: "옷/패션",   icon: SVG_ICONS.sweater,  color: "bg-[#f6e4e1] border-[#b88982] text-[#59342f]", items: ["sweater", "scarf", "hat"] },
+            tech:    { name: "전자기기",  icon: SVG_ICONS.camera,   color: "bg-[#e3e7ee] border-[#7d8da6] text-[#303d52]", items: ["camera", "headphones", "radio"] },
+            toy:     { name: "장난감",    icon: SVG_ICONS.bear,     color: "bg-[#f5ebd0] border-[#b3995f] text-[#57451b]", items: ["bear", "dice", "kite"] },
+            bath:    { name: "욕실용품",  icon: SVG_ICONS.soap,     color: "bg-[#dfeeeb] border-[#749e96] text-[#264741]", items: ["soap", "towel", "brush"] },
+            nature:  { name: "화분/자연", icon: SVG_ICONS.plant,    color: "bg-[#e5eed8] border-[#829c65] text-[#354720]", items: ["plant", "mushroom", "leaf"] }
+        };
+
+        // 스테이지 구성: 물건을 훨씬 풍성하고 어지럽게 확장!
+        const STAGES = [
+            { name: "스테이지 1 (아침 햇살 방)",     catKeys: ["food", "station", "clothes", "nature", "toy", "bath", "food", "station"], perCat: 3 }, // 24개
+            { name: "스테이지 2 (다락방 작업실)",    catKeys: ["food", "station", "clothes", "tech", "toy", "bath", "nature", "food", "station", "clothes", "toy", "bath"], perCat: 3 }, // 36개
+            { name: "스테이지 3 (마녀의 정리 대작전)", catKeys: ["food", "station", "clothes", "tech", "toy", "bath", "nature", "food", "station", "clothes", "tech", "toy", "bath", "nature", "food", "toy"], perCat: 3 } // 48개
+        ];
+
+        // --- 3. 게임 상태 ---
+        let currentStage = 0;
+        let pileItems = [];     // { id, catKey, emoji, x, y, layer, removed }
+        let activeBoxes = [];   // 최대 3개: { catKey, collected, target }
+        let boxQueue = [];      // 대기 중인 카테고리 상자
+        let trayItems = [];     // 최대 5개: { id, catKey, emoji }
+        const MAX_TRAY = 5;
+
+        const pileArea = document.getElementById('pile-area');
+        const boxesContainer = document.getElementById('boxes-container');
+        const trayContainer = document.getElementById('tray-container');
+        const levelInfoEl = document.getElementById('level-info');
+        const trayCountEl = document.getElementById('tray-count');
+        const toastEl = document.getElementById('toast');
+        const resultModal = document.getElementById('result-modal');
+
+        function showToast(msg) {
+            toastEl.textContent = msg;
+            toastEl.classList.remove('opacity-0');
+            clearTimeout(toastEl._t);
+            toastEl._t = setTimeout(() => toastEl.classList.add('opacity-0'), 1800);
+        }
+
+        function shuffle(arr) {
+            for (let i = arr.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+            }
+            return arr;
+        }
+
+        // --- 4. 스테이지 초기화 ---
+        function startStage(stageIdx) {
+            currentStage = stageIdx;
+            const stage = STAGES[stageIdx];
+            resultModal.classList.add('hidden');
+            resultModal.classList.remove('flex');
+
+            pileItems = [];
+            trayItems = [];
+            activeBoxes = [];
+            boxQueue = [];
+
+            // 카테고리별 아이템 3개씩 생성 & 상자 큐 등록
+            const allCards = [];
+            stage.catKeys.forEach(catKey => {
+                const pool = shuffle([...CATEGORIES[catKey].items]);
+                for (let i = 0; i < stage.perCat; i++) {
+                    allCards.push({
+                        catKey,
+                        emoji: pool[i % pool.length]
+                    });
+                }
+                boxQueue.push({ catKey, collected: 0, target: stage.perCat });
+            });
+
+            shuffle(allCards);
+            shuffle(boxQueue);
+
+            // 상자 3개 활성화
+            while (activeBoxes.length < 3 && boxQueue.length > 0) {
+                activeBoxes.push(boxQueue.shift());
+            }
+
+            // 쌓기 좌표 생성 (중앙 중심으로 겹쳐서 쌓이도록 레이어 배치)
+            const total = allCards.length;
+            const rect = pileArea.getBoundingClientRect();
+            const areaW = Math.max(280, rect.width);
+            const areaH = Math.max(240, rect.height);
+
+            // 겹침이 잘 느껴지게 여러 층으로 분산
+            const gridCols = 4;
+            const layerCount = Math.ceil(total / 6);
+
+            allCards.forEach((card, idx) => {
+                const layer = Math.floor(idx / 6);
+                // 중심부에 자연스럽게 뭉쳐서 쌓이도록 랜덤 + 오프셋
+                const spreadX = Math.min(areaW * 0.68, 320);
+                const spreadY = Math.min(areaH * 0.62, 230);
+                const baseCol = idx % gridCols;
+                const xPct = 50 + ((Math.random() - 0.5) * 2) * (spreadX / areaW * 50) + (layer % 2 === 0 ? -2 : 2);
+                const yPct = 50 + ((Math.random() - 0.5) * 2) * (spreadY / areaH * 50) + (layer * -1.2);
+
+                pileItems.push({
+                    id: `item-${idx}`,
+                    catKey: card.catKey,
+                    emoji: card.emoji,
+                    xPct: Math.max(10, Math.min(90, xPct)),
+                    yPct: Math.max(12, Math.min(88, yPct)),
+                    rot: (Math.random() - 0.5) * 44, // 더 어지럽혀진 느낌의 자연스러운 회전 각도
+                    zIndex: idx + 1,
+                    removed: false
+                });
+            });
+
+            renderAll();
+        }
+
+        // --- 5. 가려짐(클릭 가능 여부) 계산 ---
+        function isBlocked(target) {
+            if (target.removed) return true;
+            // 자신보다 위에 있는(zIndex가 높은) 아이템과 겹치는지 확인
+            const rect = pileArea.getBoundingClientRect();
+            const tx = (target.xPct / 100) * rect.width;
+            const ty = (target.yPct / 100) * rect.height;
+            const threshold = 42; // 겹침 판정 거리(px)
+
+            for (const other of pileItems) {
+                if (other.removed || other.zIndex <= target.zIndex) continue;
+                const ox = (other.xPct / 100) * rect.width;
+                const oy = (other.yPct / 100) * rect.height;
+                if (Math.abs(tx - ox) < threshold && Math.abs(ty - oy) < threshold) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // --- 6. 렌더링 ---
+        function renderAll() {
+            renderBoxes();
+            renderPile();
+            renderTray();
+            updateInfo();
+        }
+
+        function updateInfo() {
+            const remaining = pileItems.filter(i => !i.removed).length + trayItems.length;
+            levelInfoEl.textContent = `${STAGES[currentStage].name} · 남은 물건 ${remaining}개`;
+            trayCountEl.textContent = `${trayItems.length} / ${MAX_TRAY}`;
+        }
+
+        function renderBoxes() {
+            boxesContainer.innerHTML = '';
+            for (let i = 0; i < 3; i++) {
+                const box = activeBoxes[i];
+                const el = document.createElement('div');
+                if (!box) {
+                    el.className = 'h-20 rounded-2xl border-2 border-dashed border-amber-300/60 bg-white/30 flex items-center justify-center text-xs text-amber-600/70 font-bold';
+                    el.textContent = '정리 완료!';
+                    boxesContainer.appendChild(el);
+                    continue;
+                }
+                const cat = CATEGORIES[box.catKey];
+                el.className = `category-box ${cat.color} h-20 rounded-2xl border-2 shadow-sm p-2 flex flex-col items-center justify-between`;
+                el.dataset.catKey = box.catKey;
+                el.innerHTML = `
+                    <div class="flex items-center gap-1.5">
+                        <span class="w-7 h-7 flex items-center justify-center">${cat.icon}</span>
+                        <span class="font-jua text-sm sm:text-base">${cat.name}</span>
+                    </div>
+                    <div class="flex gap-1">
+                        ${Array.from({ length: box.target }).map((_, k) => `
+                            <span class="w-4 h-4 rounded-full border border-current/40 flex items-center justify-center text-[10px] ${k < box.collected ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-white/60'}">
+                                ${k < box.collected ? '✓' : ''}
+                            </span>
+                        `).join('')}
+                    </div>
+                `;
+                boxesContainer.appendChild(el);
+            }
+        }
+
+        function renderPile() {
+            // 기존 아이템 제거 (toast 유지)
+            pileArea.querySelectorAll('.pile-item').forEach(n => n.remove());
+
+            pileItems.forEach(item => {
+                if (item.removed) return;
+                const blocked = isBlocked(item);
+                const el = document.createElement('button');
+                el.type = 'button';
+                el.className = `pile-item ${blocked ? 'blocked' : 'accessible'}`;
+                el.style.left = `${item.xPct}%`;
+                el.style.top = `${item.yPct}%`;
+                el.style.zIndex = item.zIndex;
+                el.style.setProperty('--rot', `${item.rot}deg`);
+                el.innerHTML = SVG_ICONS[item.emoji] || '';
+
+                el.addEventListener('click', () => onPileItemClick(item, el, blocked));
+                pileArea.appendChild(el);
+            });
+        }
+
+        function renderTray() {
+            trayContainer.innerHTML = '';
+            for (let i = 0; i < MAX_TRAY; i++) {
+                const slot = document.createElement('div');
+                const item = trayItems[i];
+                if (item) {
+                    slot.className = 'tray-slot filled h-14 rounded-xl border-2 p-1.5 flex items-center justify-center';
+                    slot.innerHTML = SVG_ICONS[item.emoji] || '';
+                    slot.title = `${CATEGORIES[item.catKey].name} (상자가 열리면 클릭해서 정리하세요)`;
+                    slot.addEventListener('click', () => onTrayItemClick(i));
+                } else {
+                    slot.className = 'tray-slot h-14 rounded-xl border-2 border-dashed border-amber-300/80 bg-white/40';
+                }
+                trayContainer.appendChild(slot);
+            }
+        }
+
+        // --- 7. 게임 로직 (클릭 -> 상자 정리 or 보관대 이동) ---
+        function tryPlaceInBox(catKey) {
+            const boxIdx = activeBoxes.findIndex(b => b && b.catKey === catKey && b.collected < b.target);
+            if (boxIdx === -1) return false;
+
+            const box = activeBoxes[boxIdx];
+            box.collected++;
+            playSound('match');
+
+            // 상자 채워짐 효과
+            const boxEl = boxesContainer.children[boxIdx];
+            if (boxEl) {
+                boxEl.classList.remove('pop');
+                void boxEl.offsetWidth;
+                boxEl.classList.add('pop');
+            }
+
+            // 상자가 꽉 찼으면 다음 상자 교체
+            if (box.collected >= box.target) {
+                setTimeout(() => {
+                    playSound('boxComplete');
+                    activeBoxes[boxIdx] = boxQueue.length > 0 ? boxQueue.shift() : null;
+                    renderBoxes();
+                    checkAutoClearFromTray(); // 새로 열린 상자에 맞는 보관대 물건 안내
+                    checkWinCondition();
+                }, 220);
+            }
+            return true;
+        }
+
+        function onPileItemClick(item, el, blocked) {
+            if (blocked) {
+                playSound('blocked');
+                el.classList.remove('shake');
+                void el.offsetWidth;
+                el.classList.add('shake');
+                showToast("위에 쌓인 물건을 먼저 치워주세요!");
+                return;
+            }
+
+            // 1) 상단에 맞는 카테고리 상자가 있으면 바로 정리
+            if (tryPlaceInBox(item.catKey)) {
+                item.removed = true;
+                renderAll();
+                checkWinCondition();
+                return;
+            }
+
+            // 2) 맞는 상자가 없으면 임시 보관대로 이동
+            if (trayItems.length < MAX_TRAY) {
+                playSound('tray');
+                item.removed = true;
+                trayItems.push({ id: item.id, catKey: item.catKey, emoji: item.emoji });
+                renderAll();
+                showToast(`${CATEGORIES[item.catKey].name} 상자가 열릴 때까지 잠시 보관!`);
+            } else {
+                playSound('fail');
+                showResultModal(false);
+            }
+        }
+
+        function onTrayItemClick(trayIdx) {
+            const item = trayItems[trayIdx];
+            if (!item) return;
+
+            if (tryPlaceInBox(item.catKey)) {
+                trayItems.splice(trayIdx, 1);
+                renderAll();
+                checkWinCondition();
+            } else {
+                playSound('blocked');
+                showToast(`아직 '${CATEGORIES[item.catKey].name}' 상자가 없어요!`);
+            }
+        }
+
+        function checkAutoClearFromTray() {
+            const matchIdx = trayItems.findIndex(t => activeBoxes.some(b => b && b.catKey === t.catKey));
+            if (matchIdx !== -1) {
+                showToast("임시 보관대에 넣을 수 있는 물건이 있어요! 클릭해보세요.");
+            }
+        }
+
+        function checkWinCondition() {
+            const remaining = pileItems.filter(i => !i.removed).length + trayItems.length;
+            if (remaining === 0) {
+                playSound('clear');
+                showResultModal(true);
+            }
+        }
+
+        function showResultModal(isWin) {
+            const emojiEl = document.getElementById('modal-emoji');
+            const titleEl = document.getElementById('modal-title');
+            const descEl = document.getElementById('modal-desc');
+            const nextBtn = document.getElementById('modal-btn-next');
+
+            if (isWin) {
+                emojiEl.textContent = "✨🏡✨";
+                titleEl.textContent = "완벽하게 정리했어요!";
+                descEl.textContent = "수북이 쌓여 있던 물건을 모두 카테고리별로 깔끔하게 치웠어요.";
+                nextBtn.classList.remove('hidden');
+                nextBtn.textContent = currentStage >= STAGES.length - 1 ? "처음부터" : "다음 방 →";
+            } else {
+                emojiEl.textContent = "💦📦💦";
+                titleEl.textContent = "보관대가 가득 찼어요!";
+                descEl.textContent = "임시 보관대에 더 이상 물건을 둘 곳이 없어요. 다시 도전해볼까요?";
+                nextBtn.classList.add('hidden');
+            }
+            resultModal.classList.remove('hidden');
+            resultModal.classList.add('flex');
+        }
+
+        // --- 8. 버튼 이벤트 ---
+        document.getElementById('reset-btn').addEventListener('click', () => startStage(currentStage));
+        document.getElementById('modal-btn-retry').addEventListener('click', () => startStage(currentStage));
+        document.getElementById('modal-btn-next').addEventListener('click', () => {
+            startStage((currentStage + 1) % STAGES.length);
+        });
+        document.getElementById('sound-btn').addEventListener('click', (e) => {
+            soundEnabled = !soundEnabled;
+            e.currentTarget.textContent = soundEnabled ? '🔊' : '🔇';
+        });
+
+        window.addEventListener('resize', () => {
+            renderPile();
+        });
+
+        window.onload = function() {
+            startStage(0);
+        };
+    </script>
+</body>
+</html>
